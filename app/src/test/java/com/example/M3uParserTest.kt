@@ -1,8 +1,11 @@
 package com.example
 
+import com.example.data.model.ArabCountriesCatalog
 import com.example.data.parser.M3uParser
+import com.example.data.settings.ChannelSortOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class M3uParserTest {
@@ -39,10 +42,22 @@ class M3uParserTest {
         assertEquals("Al Arabiya", channels[2].name)
         assertEquals("عام", channels[2].groupTitle)
 
-        val categories = M3uParser.groupByCategory(channels)
-        assertEquals(3, categories.size)
-        assertEquals("الأخبار", categories[0].displayTitle)
-        assertEquals("الرياضة", categories[1].displayTitle)
-        assertEquals("عام", categories[2].displayTitle)
+        val smartCategories = M3uParser.groupByCategory(channels, ChannelSortOrder.SMART)
+        assertEquals(3, smartCategories.size)
+        assertEquals("الأخبار", smartCategories[0].displayTitle)
+        assertEquals("الرياضة", smartCategories[1].displayTitle)
+        assertEquals("عام", smartCategories[2].displayTitle)
+
+        val alphaCategories = M3uParser.groupByCategory(channels, ChannelSortOrder.ALPHABETICAL)
+        assertEquals(3, alphaCategories.size)
+    }
+
+    @Test
+    fun `arab countries catalog contains 22 countries with valid iptv-org urls`() {
+        val countries = ArabCountriesCatalog.countries
+        assertEquals(22, countries.size)
+        assertTrue(countries.any { it.code == "sa" && it.playlistUrl == "https://iptv-org.github.io/iptv/countries/sa.m3u" })
+        assertTrue(countries.any { it.code == "eg" && it.playlistUrl == "https://iptv-org.github.io/iptv/countries/eg.m3u" })
+        assertTrue(countries.all { it.flagEmoji.isNotBlank() && it.nameAr.isNotBlank() })
     }
 }

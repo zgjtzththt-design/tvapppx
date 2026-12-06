@@ -1,10 +1,19 @@
 package com.example.ui.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -37,8 +46,10 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SignalWifiOff
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Tv
@@ -53,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -90,9 +102,11 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.data.model.ArabCountry
 import com.example.data.model.ChannelCategory
 import com.example.data.model.TvChannel
 import com.example.data.parser.M3uParser
+import com.example.data.settings.StreamQuality
 import com.example.ui.TvUiState
 import com.example.ui.theme.CardBorderDefault
 import com.example.ui.theme.CyanGlow
@@ -111,12 +125,24 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun TvHomeScreen(
     uiState: TvUiState,
+    arabCountries: List<ArabCountry>,
+    currentQuality: StreamQuality,
     onChannelSelected: (TvChannel) -> Unit,
+    onCountrySelected: (ArabCountry) -> Unit,
     onCategorySelected: (String?) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
+    onOpenFootballMatches: () -> Unit,
+    onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var ambientAccent by remember { mutableStateOf(CyanGlow) }
+    val animatedAmbient by animateColorAsState(
+        targetValue = ambientAccent,
+        animationSpec = tween(durationMillis = 650),
+        label = "ambient_backdrop_color",
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -129,15 +155,15 @@ fun TvHomeScreen(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .alpha(0.28f),
+                .alpha(0.26f),
         )
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.verticalGradient(
+                    Brush.radialGradient(
                         colors = listOf(
-                            MidnightBg.copy(alpha = 0.50f),
+                            animatedAmbient.copy(alpha = 0.16f),
                             MidnightBg.copy(alpha = 0.86f),
                             MidnightBg,
                         )
@@ -153,10 +179,16 @@ fun TvHomeScreen(
             )
             is TvUiState.Success -> CatalogContent(
                 state = uiState,
+                arabCountries = arabCountries,
+                currentQuality = currentQuality,
                 onChannelSelected = onChannelSelected,
+                onCountrySelected = onCountrySelected,
                 onCategorySelected = onCategorySelected,
                 onSearchQueryChanged = onSearchQueryChanged,
+                onOpenFootballMatches = onOpenFootballMatches,
+                onOpenSettings = onOpenSettings,
                 onRefresh = onRefresh,
+                onAccentChanged = { ambientAccent = it },
             )
         }
     }
@@ -171,36 +203,111 @@ private fun LoadingState() {
             .testTag("loading_indicator"),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
+        PulsingBroadcastLoader(
+            message = stringResource(R.string.loading_channels),
+            accent = CyanGlow,
+        )
+    }
+}
+
+@Composable
+fun PulsingBroadcastLoader(
+    message: String,
+    accent: Color,
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "broadcast_loader")
+    val outerScale by infiniteTransition.animateFloat(
+        initialValue = 0.9f,
+        targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1100, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "outer_pulse_scale",
+    )
+    val outerAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1100, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "outer_pulse_alpha",
+    )
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .scale(outerScale)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = outerAlpha)),
+            )
             Box(
                 modifier = Modifier
                     .size(72.dp)
                     .clip(CircleShape)
-                    .background(ElevatedCardSurface.copy(alpha = 0.85f))
-                    .border(1.dp, CyanGlow.copy(alpha = 0.45f), CircleShape),
+                    .background(ElevatedCardSurface.copy(alpha = 0.92f))
+                    .border(1.5.dp, accent.copy(alpha = 0.65f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(
-                    color = CyanGlow,
+                    color = accent,
                     strokeWidth = 3.dp,
                     modifier = Modifier.size(38.dp),
                 )
             }
-            Text(
-                text = stringResource(R.string.loading_channels),
-                style = MaterialTheme.typography.headlineSmall,
-                color = TextPrimary,
-            )
-            Text(
-                text = stringResource(R.string.app_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-            )
         }
+        Text(
+            text = message,
+            style = MaterialTheme.typography.headlineSmall,
+            color = TextPrimary,
+        )
+        Text(
+            text = stringResource(R.string.app_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextSecondary,
+        )
     }
+}
+
+@Composable
+fun LivePulseDot(
+    size: Dp = 6.dp,
+    color: Color = Color.White,
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "live_pulse")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 0.78f,
+        targetValue = 1.28f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "live_dot_scale",
+    )
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "live_dot_alpha",
+    )
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .scale(pulseScale)
+            .alpha(pulseAlpha)
+            .clip(CircleShape)
+            .background(color),
+    )
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -290,10 +397,16 @@ private fun ErrorState(
 @Composable
 private fun CatalogContent(
     state: TvUiState.Success,
+    arabCountries: List<ArabCountry>,
+    currentQuality: StreamQuality,
     onChannelSelected: (TvChannel) -> Unit,
+    onCountrySelected: (ArabCountry) -> Unit,
     onCategorySelected: (String?) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
+    onOpenFootballMatches: () -> Unit,
+    onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
+    onAccentChanged: (Color) -> Unit,
 ) {
     var focusedChannel by remember(state.flatChannels) {
         mutableStateOf(state.flatChannels.firstOrNull())
@@ -325,19 +438,22 @@ private fun CatalogContent(
             contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            // 1. Clean Top Utility Bar (Brand + Search + Refresh)
+            // 1. Top Utility Bar (Brand + Search + Quality/Settings + Refresh)
             item(key = "top_bar") {
                 TopNavBar(
                     isCompactWidth = isCompactWidth,
                     horizontalPadding = horizontalPadding,
                     totalChannels = state.flatChannels.size,
+                    currentQuality = currentQuality,
                     searchQuery = state.searchQuery,
                     onSearchQueryChanged = onSearchQueryChanged,
+                    onOpenFootballMatches = onOpenFootballMatches,
+                    onOpenSettings = onOpenSettings,
                     onRefresh = onRefresh,
                 )
             }
 
-            // 2. Cinematic Hero Spotlight Card for the focused channel
+            // 2. Cinematic Hero Spotlight Card
             if (focusedChannel != null) {
                 item(key = "hero_spotlight") {
                     HeroSpotlightBanner(
@@ -349,7 +465,18 @@ private fun CatalogContent(
                 }
             }
 
-            // 3. Category Filter Strip
+            // 3. Arab Countries Flag Selector Row
+            item(key = "arab_countries_row") {
+                ArabCountriesSection(
+                    countries = arabCountries,
+                    horizontalPadding = horizontalPadding,
+                    isCompactWidth = isCompactWidth,
+                    onCountrySelected = onCountrySelected,
+                    onCountryFocused = { onAccentChanged(Color(it.accentHex)) },
+                )
+            }
+
+            // 4. Category Filter Strip
             item(key = "category_filters") {
                 CategoryFilterStrip(
                     categories = state.allCategories,
@@ -359,7 +486,7 @@ private fun CatalogContent(
                 )
             }
 
-            // 4. Empty search state OR Categorized Horizontal Rows
+            // 5. Categorized Horizontal Channel Rows
             if (state.visibleCategories.isEmpty()) {
                 item(key = "empty_state") {
                     Box(
@@ -398,8 +525,12 @@ private fun CatalogContent(
                         cardWidth = cardWidth,
                         cardHeight = cardHeight,
                         firstCardFocusRequester = firstCardFocusRequester,
-                        onChannelFocused = { focusedChannel = it },
+                        onChannelFocused = { ch ->
+                            focusedChannel = ch
+                            onAccentChanged(categoryAccentColor(ch.groupTitle))
+                        },
                         onChannelSelected = onChannelSelected,
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
@@ -413,8 +544,11 @@ private fun TopNavBar(
     isCompactWidth: Boolean,
     horizontalPadding: Dp,
     totalChannels: Int,
+    currentQuality: StreamQuality,
     searchQuery: String,
     onSearchQueryChanged: (String) -> Unit,
+    onOpenFootballMatches: () -> Unit,
+    onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
 ) {
     if (isCompactWidth) {
@@ -430,7 +564,11 @@ private fun TopNavBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BrandLogoPill(totalChannels = totalChannels)
-                RefreshIconButton(onRefresh = onRefresh)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FootballIconButton(onOpenFootballMatches = onOpenFootballMatches)
+                    SettingsIconButton(onOpenSettings = onOpenSettings)
+                    RefreshIconButton(onRefresh = onRefresh)
+                }
             }
             SearchPill(
                 query = searchQuery,
@@ -449,16 +587,80 @@ private fun TopNavBar(
             BrandLogoPill(totalChannels = totalChannels)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 SearchPill(
                     query = searchQuery,
                     onQueryChanged = onSearchQueryChanged,
-                    modifier = Modifier.width(260.dp),
+                    modifier = Modifier.width(210.dp),
                 )
+                Button(
+                    onClick = onOpenFootballMatches,
+                    modifier = Modifier.testTag("football_matches_button"),
+                    colors = ButtonDefaults.colors(
+                        containerColor = EmeraldLive.copy(alpha = 0.22f),
+                        contentColor = EmeraldLive,
+                        focusedContainerColor = EmeraldLive,
+                        focusedContentColor = MidnightBg,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SportsSoccer,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.football_matches),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                Button(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("settings_button"),
+                    colors = ButtonDefaults.colors(
+                        containerColor = DeepNavySurface.copy(alpha = 0.9f),
+                        contentColor = TextPrimary,
+                        focusedContainerColor = CyanGlow,
+                        focusedContentColor = MidnightBg,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = currentQuality.shortLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
                 RefreshIconButton(onRefresh = onRefresh)
             }
         }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun FootballIconButton(onOpenFootballMatches: () -> Unit) {
+    IconButton(
+        onClick = onOpenFootballMatches,
+        modifier = Modifier
+            .size(48.dp)
+            .testTag("football_matches_button"),
+        colors = IconButtonDefaults.colors(
+            containerColor = EmeraldLive.copy(alpha = 0.22f),
+            contentColor = EmeraldLive,
+            focusedContainerColor = EmeraldLive,
+            focusedContentColor = MidnightBg,
+        ),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.SportsSoccer,
+            contentDescription = stringResource(R.string.football_matches),
+        )
     }
 }
 
@@ -496,14 +698,9 @@ private fun BrandLogoPill(totalChannels: Int) {
                         .background(LiveCrimson)
                         .padding(horizontal = 7.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(Color.White),
-                    )
+                    LivePulseDot(size = 5.dp)
                     Text(
                         text = stringResource(R.string.live_badge),
                         style = MaterialTheme.typography.labelSmall,
@@ -517,6 +714,28 @@ private fun BrandLogoPill(totalChannels: Int) {
             text = stringResource(R.string.channels_count, totalChannels),
             style = MaterialTheme.typography.labelLarge,
             color = TextSecondary,
+        )
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SettingsIconButton(onOpenSettings: () -> Unit) {
+    IconButton(
+        onClick = onOpenSettings,
+        modifier = Modifier
+            .size(48.dp)
+            .testTag("settings_button"),
+        colors = IconButtonDefaults.colors(
+            containerColor = DeepNavySurface.copy(alpha = 0.9f),
+            contentColor = TextPrimary,
+            focusedContainerColor = CyanGlow,
+            focusedContentColor = MidnightBg,
+        ),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Settings,
+            contentDescription = stringResource(R.string.settings),
         )
     }
 }
@@ -551,7 +770,11 @@ private fun HeroSpotlightBanner(
     horizontalPadding: Dp,
     onWatchNow: () -> Unit,
 ) {
-    val accentColor = categoryAccentColor(channel.groupTitle)
+    val accentColor by animateColorAsState(
+        targetValue = categoryAccentColor(channel.groupTitle),
+        animationSpec = tween(400),
+        label = "hero_accent",
+    )
 
     Surface(
         colors = SurfaceDefaults.colors(containerColor = DeepNavySurface.copy(alpha = 0.72f)),
@@ -569,18 +792,21 @@ private fun HeroSpotlightBanner(
                         colors = listOf(
                             ElevatedCardSurface.copy(alpha = 0.92f),
                             DeepNavySurface.copy(alpha = 0.78f),
-                            accentColor.copy(alpha = 0.14f),
+                            accentColor.copy(alpha = 0.16f),
                         )
                     )
                 )
                 .padding(
                     horizontal = if (isCompactWidth) 16.dp else 28.dp,
-                    vertical = if (isCompactWidth) 16.dp else 22.dp,
+                    vertical = if (isCompactWidth) 14.dp else 20.dp,
                 )
         ) {
             AnimatedContent(
                 targetState = channel,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = {
+                    (fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 6 }) togetherWith
+                        (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 6 })
+                },
                 label = "hero_spotlight_anim",
             ) { target ->
                 val targetAccent = categoryAccentColor(target.groupTitle)
@@ -589,10 +815,9 @@ private fun HeroSpotlightBanner(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 14.dp else 24.dp),
                 ) {
-                    // Frosted Logo Plate
                     Box(
                         modifier = Modifier
-                            .size(if (isCompactWidth) 68.dp else 88.dp)
+                            .size(if (isCompactWidth) 66.dp else 84.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(
                                 Brush.radialGradient(
@@ -613,11 +838,10 @@ private fun HeroSpotlightBanner(
                         ChannelLogoOrFallback(
                             channel = target,
                             accentColor = targetAccent,
-                            iconSize = if (isCompactWidth) 30.dp else 38.dp,
+                            iconSize = if (isCompactWidth) 28.dp else 36.dp,
                         )
                     }
 
-                    // Channel Title + Category + Hint
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -667,7 +891,6 @@ private fun HeroSpotlightBanner(
                         )
                     }
 
-                    // Watch CTA button
                     Button(
                         onClick = onWatchNow,
                         modifier = Modifier.testTag("watch_now_button"),
@@ -697,9 +920,145 @@ private fun HeroSpotlightBanner(
     }
 }
 
+@Composable
+private fun ArabCountriesSection(
+    countries: List<ArabCountry>,
+    horizontalPadding: Dp,
+    isCompactWidth: Boolean,
+    onCountrySelected: (ArabCountry) -> Unit,
+    onCountryFocused: (ArabCountry) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Public,
+                contentDescription = null,
+                tint = GoldAccent,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = stringResource(R.string.arab_countries_section),
+                style = MaterialTheme.typography.headlineSmall,
+                color = TextPrimary,
+            )
+            if (!isCompactWidth) {
+                Text(
+                    text = "• ${stringResource(R.string.arab_countries_hint)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("arab_countries_row"),
+            contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            itemsIndexed(
+                items = countries,
+                key = { _, country -> "country_${country.code}" },
+            ) { _, country ->
+                CountryFlagCard(
+                    country = country,
+                    cardWidth = if (isCompactWidth) 118.dp else 136.dp,
+                    onFocus = { onCountryFocused(country) },
+                    onClick = { onCountrySelected(country) },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SearchPill(
+private fun CountryFlagCard(
+    country: ArabCountry,
+    cardWidth: Dp,
+    onFocus: () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = Color(country.accentHex)
+    var isFocused by remember { mutableStateOf(false) }
+
+    Card(
+        onClick = onClick,
+        modifier = modifier
+            .width(cardWidth)
+            .height(92.dp)
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (it.isFocused) onFocus()
+            }
+            .testTag("country_card_${country.code}"),
+        shape = CardDefaults.shape(shape = RoundedCornerShape(16.dp)),
+        colors = CardDefaults.colors(
+            containerColor = DeepNavySurface.copy(alpha = 0.92f),
+            focusedContainerColor = ElevatedCardSurface,
+        ),
+        scale = CardDefaults.scale(focusedScale = 1.09f, pressedScale = 1.03f),
+        border = CardDefaults.border(
+            border = Border(border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)), shape = RoundedCornerShape(16.dp)),
+            focusedBorder = Border(border = BorderStroke(2.5.dp, accent), shape = RoundedCornerShape(16.dp)),
+        ),
+        glow = CardDefaults.glow(
+            focusedGlow = Glow(elevationColor = accent.copy(alpha = 0.55f), elevation = 16.dp),
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            accent.copy(alpha = if (isFocused) 0.22f else 0.08f),
+                            DeepNavySurface.copy(alpha = 0.92f),
+                        )
+                    )
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = country.flagEmoji,
+                    fontSize = 32.sp,
+                )
+                Text(
+                    text = country.nameAr,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = if (isFocused) Color.White else TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun SearchPill(
     query: String,
     onQueryChanged: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -847,7 +1206,7 @@ private fun CategoryFilterStrip(
 }
 
 @Composable
-private fun ChannelCategoryRow(
+fun ChannelCategoryRow(
     category: ChannelCategory,
     isFirstRow: Boolean,
     horizontalPadding: Dp,
@@ -856,11 +1215,12 @@ private fun ChannelCategoryRow(
     firstCardFocusRequester: FocusRequester,
     onChannelFocused: (TvChannel) -> Unit,
     onChannelSelected: (TvChannel) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val accentColor = categoryAccentColor(category.title)
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
@@ -914,7 +1274,7 @@ private fun ChannelCategoryRow(
                     accentColor = accentColor,
                     onFocus = { onChannelFocused(channel) },
                     onClick = { onChannelSelected(channel) },
-                    modifier = cardModifier,
+                    modifier = cardModifier.animateItem(),
                 )
             }
         }
@@ -990,7 +1350,6 @@ fun TvChannelCard(
         ),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Soft luminous radial logo stage so both light and dark logos stay legible
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1013,7 +1372,6 @@ fun TvChannelCard(
                     iconSize = 28.dp,
                 )
 
-                // Subtle accent top bar on focus
                 if (isFocused) {
                     Row(
                         modifier = Modifier
@@ -1024,12 +1382,7 @@ fun TvChannelCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(Color.White),
-                        )
+                        LivePulseDot(size = 5.dp)
                         Text(
                             text = "LIVE",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
@@ -1039,7 +1392,6 @@ fun TvChannelCard(
                 }
             }
 
-            // Channel title footer with subtle highlight gradient when focused
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

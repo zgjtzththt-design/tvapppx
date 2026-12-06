@@ -2,10 +2,11 @@ package com.example.data.parser
 
 import com.example.data.model.ChannelCategory
 import com.example.data.model.TvChannel
+import com.example.data.settings.ChannelSortOrder
 
 /**
  * Parses IPTV M3U playlists (#EXTM3U / #EXTINF) into structured [TvChannel] items
- * and groups them by category (`group-title`).
+ * and groups/sorts them by category (`group-title`).
  */
 object M3uParser {
 
@@ -100,22 +101,46 @@ object M3uParser {
 
     fun groupByCategory(
         channels: List<TvChannel>,
+        sortOrder: ChannelSortOrder = ChannelSortOrder.SMART,
         defaultCategory: String = "عام",
     ): List<ChannelCategory> {
         val grouped = channels.groupBy { it.groupTitle.ifBlank { defaultCategory } }
-        return grouped.entries
-            .sortedWith(
+
+        val sortedEntries = when (sortOrder) {
+            ChannelSortOrder.SMART -> grouped.entries.sortedWith(
                 compareBy<Map.Entry<String, List<TvChannel>>> { categoryPriority(it.key) }
                     .thenByDescending { it.value.size }
-                    .thenBy { it.key }
+                    .thenBy { translateCategoryToArabic(it.key) }
             )
-            .map { (key, list) ->
-                ChannelCategory(
-                    title = key,
-                    displayTitle = translateCategoryToArabic(key),
-                    channels = list,
+            ChannelSortOrder.ALPHABETICAL -> grouped.entries.sortedBy {
+                translateCategoryToArabic(it.key)
+            }
+            ChannelSortOrder.MOST_CHANNELS -> grouped.entries.sortedWith(
+                compareByDescending<Map.Entry<String, List<TvChannel>>> { it.value.size }
+                    .thenBy { translateCategoryToArabic(it.key) }
+            )
+        }
+
+        return sortedEntries.map { (key, list) ->
+            val sortedChannels = when (sortOrder) {
+                ChannelSortOrder.SMART -> list.sortedWith(
+                    compareByDescending<TvChannel> { !it.logoUrl.isNullOrBlank() }
+                        .thenByDescending { it.streamUrl.startsWith("https://", ignoreCase = true) }
+                        .thenBy { it.name.lowercase() }
+                )
+                ChannelSortOrder.ALPHABETICAL -> list.sortedBy { it.name.lowercase() }
+                ChannelSortOrder.MOST_CHANNELS -> list.sortedWith(
+                    compareByDescending<TvChannel> { !it.logoUrl.isNullOrBlank() }
+                        .thenBy { it.name.lowercase() }
                 )
             }
+
+            ChannelCategory(
+                title = key,
+                displayTitle = translateCategoryToArabic(key),
+                channels = sortedChannels,
+            )
+        }
     }
 
     private fun normalizeGroupTitle(raw: String?, defaultCategory: String): String {
@@ -143,15 +168,20 @@ object M3uParser {
             "news" -> 0
             "sports" -> 1
             "general" -> 2
-            "entertainment" -> 3
-            "movies" -> 4
-            "series" -> 5
-            "kids" -> 6
-            "documentary" -> 7
-            "religious" -> 8
-            "culture" -> 9
-            "music" -> 10
-            "education" -> 11
+            "movies" -> 3
+            "series" -> 4
+            "documentary" -> 5
+            "religious" -> 6
+            "kids" -> 7
+            "entertainment" -> 8
+            "family" -> 9
+            "culture" -> 10
+            "music" -> 11
+            "education" -> 12
+            "business" -> 13
+            "lifestyle" -> 14
+            "comedy" -> 15
+            "cooking" -> 16
             "عام" -> 99
             else -> 50
         }

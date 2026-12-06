@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LiveTv
@@ -80,6 +81,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Border
@@ -98,6 +100,8 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.TvChannel
 import com.example.data.parser.M3uParser
+import com.example.data.settings.StreamQuality
+import com.example.ui.home.LivePulseDot
 import com.example.ui.theme.CardBorderDefault
 import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.CyanSoft
@@ -110,8 +114,6 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
-private const val INFO_BAR_AUTO_HIDE_MS = 4500L
-
 @kotlin.OptIn(ExperimentalTvMaterial3Api::class)
 @OptIn(UnstableApi::class)
 @Composable
@@ -119,6 +121,9 @@ fun TvPlayerScreen(
     channel: TvChannel,
     channelIndex: Int,
     totalChannels: Int,
+    streamQuality: StreamQuality,
+    overlayDurationSeconds: Int,
+    onCycleQuality: () -> Unit,
     onNextChannel: () -> Unit,
     onPreviousChannel: () -> Unit,
     onBack: () -> Unit,
@@ -138,13 +143,32 @@ fun TvPlayerScreen(
     var playbackError by remember { mutableStateOf<String?>(null) }
     var reloadNonce by remember { mutableIntStateOf(0) }
 
-    val exoPlayer = remember(context) {
-        ExoPlayer.Builder(context).build()
+    val trackSelector = remember(context) {
+        DefaultTrackSelector(context)
     }
 
-    LaunchedEffect(showInfoBar, interactionTick, channel.id) {
+    val exoPlayer = remember(context, trackSelector) {
+        ExoPlayer.Builder(context)
+            .setTrackSelector(trackSelector)
+            .build()
+    }
+
+    // Dynamically apply stream quality constraints to HLS adaptive track selector
+    LaunchedEffect(streamQuality, trackSelector) {
+        val builder = trackSelector.buildUponParameters()
+        if (streamQuality == StreamQuality.AUTO) {
+            builder.clearVideoSizeConstraints()
+            builder.setMaxVideoBitrate(Int.MAX_VALUE)
+        } else {
+            builder.setMaxVideoSize(streamQuality.maxWidth, streamQuality.maxHeight)
+            builder.setMaxVideoBitrate(streamQuality.maxBitrate)
+        }
+        trackSelector.setParameters(builder)
+    }
+
+    LaunchedEffect(showInfoBar, interactionTick, channel.id, overlayDurationSeconds) {
         if (showInfoBar) {
-            delay(INFO_BAR_AUTO_HIDE_MS)
+            delay(overlayDurationSeconds * 1000L)
             showInfoBar = false
         }
     }
@@ -322,7 +346,6 @@ fun TvPlayerScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Buffering indicator
         if (isBuffering && playbackError == null) {
             Surface(
                 modifier = Modifier
@@ -351,7 +374,6 @@ fun TvPlayerScreen(
             }
         }
 
-        // Stream error card with Retry & Next Channel
         if (playbackError != null) {
             Box(
                 modifier = Modifier
@@ -437,7 +459,6 @@ fun TvPlayerScreen(
             }
         }
 
-        // Transparent auto-hiding channel info bar
         AnimatedVisibility(
             visible = showInfoBar,
             enter = fadeIn() + slideInVertically { it / 2 },
@@ -450,7 +471,12 @@ fun TvPlayerScreen(
                 channel = channel,
                 channelIndex = channelIndex,
                 totalChannels = totalChannels,
+                streamQuality = streamQuality,
                 isPlaying = isPlaying,
+                onCycleQuality = {
+                    triggerInfoBar()
+                    onCycleQuality()
+                },
                 onPreviousChannel = {
                     triggerInfoBar()
                     onPreviousChannel()
@@ -475,7 +501,9 @@ private fun PlayerInfoOverlay(
     channel: TvChannel,
     channelIndex: Int,
     totalChannels: Int,
+    streamQuality: StreamQuality,
     isPlaying: Boolean,
+    onCycleQuality: () -> Unit,
     onPreviousChannel: () -> Unit,
     onNextChannel: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -519,7 +547,9 @@ private fun PlayerInfoOverlay(
                         showKeycapHints = false,
                     )
                     PlayerTransportControls(
+                        streamQuality = streamQuality,
                         isPlaying = isPlaying,
+                        onCycleQuality = onCycleQuality,
                         onPreviousChannel = onPreviousChannel,
                         onTogglePlayPause = onTogglePlayPause,
                         onNextChannel = onNextChannel,
@@ -545,7 +575,9 @@ private fun PlayerInfoOverlay(
                     }
                     Spacer(modifier = Modifier.width(16.dp))
                     PlayerTransportControls(
+                        streamQuality = streamQuality,
                         isPlaying = isPlaying,
+                        onCycleQuality = onCycleQuality,
                         onPreviousChannel = onPreviousChannel,
                         onTogglePlayPause = onTogglePlayPause,
                         onNextChannel = onNextChannel,
@@ -624,12 +656,7 @@ private fun ChannelMetadataRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(Color.White),
-                    )
+                    LivePulseDot(size = 6.dp)
                     Text(
                         text = stringResource(R.string.live_badge),
                         style = MaterialTheme.typography.labelSmall,
@@ -699,7 +726,9 @@ private fun RemoteKeycapBadge(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun PlayerTransportControls(
+    streamQuality: StreamQuality,
     isPlaying: Boolean,
+    onCycleQuality: () -> Unit,
     onPreviousChannel: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNextChannel: () -> Unit,
@@ -716,8 +745,29 @@ private fun PlayerTransportControls(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Button(
+            onClick = onCycleQuality,
+            modifier = Modifier.testTag("player_quality_button"),
+            colors = ButtonDefaults.colors(
+                containerColor = ElevatedCardSurface.copy(alpha = 0.9f),
+                contentColor = GoldAccent,
+                focusedContainerColor = GoldAccent,
+                focusedContentColor = MidnightBg,
+            ),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.HighQuality,
+                contentDescription = stringResource(R.string.quality_label),
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = streamQuality.shortLabel,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
         IconButton(
             onClick = onPreviousChannel,
             colors = buttonColors,
