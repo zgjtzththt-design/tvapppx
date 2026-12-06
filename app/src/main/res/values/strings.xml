@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Arabic TV</string>
+    <string name="app_subtitle">البث المباشر للقنوات العربية</string>
+    <string name="live_badge">مباشر</string>
+    <string name="loading_channels">جارٍ تحميل القنوات العربية…</string>
+    <string name="error_loading_channels">تعذر تحميل قائمة القنوات</string>
+    <string name="retry">إعادة المحاولة</string>
+    <string name="refresh">تحديث</string>
+    <string name="all_categories">الكل</string>
+    <string name="default_category">عام</string>
+    <string name="channels_count">%1$d قناة</string>
+    <string name="player_controls_hint">▲ ▼ لتبديل القناة  •  OK لإظهار/إخفاء الشريط  •  رجوع للرئيسية</string>
+    <string name="player_buffering">جارٍ الاتصال بالبث…</string>
+    <string name="player_error_title">تعذر تشغيل القناة</string>
+    <string name="player_error_subtitle">قد يكون البث متوقفاً مؤقتاً. جرّب التبديل للقناة التالية.</string>
+    <string name="next_channel">القناة التالية</string>
+    <string name="previous_channel">القناة السابقة</string>
+    <string name="play_pause">تشغيل / إيقاف</string>
+    <string name="back_to_channels">العودة للقنوات</string>
+    <string name="search_hint">ابحث عن قناة…</string>
+    <string name="no_channels_found">لا توجد قنوات مطابقة</string>
+    <string name="watch_now">شاهد الآن</string>
+    <string name="press_ok_to_watch">اضغط OK للمشاهدة المباشرة</string>
+</resources>
